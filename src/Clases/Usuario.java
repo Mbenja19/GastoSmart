@@ -7,7 +7,7 @@ import java.util.ArrayList;
 public class Usuario implements Evaluable {
 
     // Si una compra usa más del 30% del dinero libre, se considera "con riesgo"
-    public static final double LIMITE_RIESGO = 0.30; // <-- NUEVO
+    public static final double LIMITE_RIESGO = 0.30;
 
     private static int contador = 0;
 
@@ -16,7 +16,7 @@ public class Usuario implements Evaluable {
     private String correo;
     private double dineroInicial;
     private double saldoActual;
-    private ArrayList<Transaccion> transacciones;
+    private ArrayList<Transaccion> transacciones; // ArrayList: lista que crece sola; guarda objetos
     private ArrayList<Categoria> categorias;
     private ArrayList<Meta> metas;
     private PresupuestoMensual presupuesto;
@@ -42,14 +42,14 @@ public class Usuario implements Evaluable {
     }
 
     // Registra el gasto y descuenta la reserva de su categoría.
-    // Si la reserva se consume por completo, elimina la categoría y devuelve true.
+    // Si la reserva se consume por completo, la categoría pasa a inactiva y devuelve true.
     public boolean agregarGasto(Gasto gasto) {
         agregarTransaccion(gasto);
         Categoria categoria = gasto.getCategoriaGasto();
         if (categoria.getMontoReservado() > 0) {
             categoria.consumirReserva(gasto.getMonto());
             if (categoria.getMontoReservado() == 0) {
-                categorias.remove(categoria);
+                categoria.desactivar();
                 return true;
             }
         }
@@ -59,8 +59,7 @@ public class Usuario implements Evaluable {
     public double calcularSaldo() {
         double saldo = dineroInicial;
         for (Transaccion t : transacciones) {
-            // Polimorfismo: cada transacción sabe cómo afecta al saldo (Ingreso suma, Gasto
-            // y Ahorro restan)
+            // Polimorfismo: cada transacción sabe cómo afecta al saldo (Ingreso suma, Gasto y Ahorro restan)
             saldo = saldo + t.getEfectoEnSaldo();
         }
         saldoActual = Math.round(saldo * 100.0) / 100.0;
@@ -91,6 +90,18 @@ public class Usuario implements Evaluable {
         categorias.add(categoria);
     }
 
+    // Solo se puede eliminar una categoría inactiva, y siempre debe quedar al menos una
+    public void eliminarCategoria(Categoria categoria) throws CategoriaNoEliminableException {
+        if (categoria.isActiva()) {
+            throw new CategoriaNoEliminableException("No se puede eliminar \"" + categoria.getNombre()
+                    + "\" porque está ACTIVA. Desactívala primero (opción 8).");
+        }
+        if (categorias.size() <= 1) {
+            throw new CategoriaNoEliminableException("No se puede eliminar: debe quedar al menos una categoría.");
+        }
+        categorias.remove(categoria);
+    }
+
     public void agregarMeta(Meta meta) {
         metas.add(meta);
     }
@@ -110,8 +121,7 @@ public class Usuario implements Evaluable {
         }
     }
 
-    // Igual que validarSaldo, pero respeta el dinero reservado para las categorías
-    // esenciales
+    // Igual que validarSaldo, pero respeta el dinero reservado para las categorías esenciales
     public void validarDineroLibre(double monto) throws SaldoInsuficienteException {
         double libre = calcularDineroLibre();
         if (monto > libre) {
@@ -121,8 +131,7 @@ public class Usuario implements Evaluable {
         }
     }
 
-    // Dinero libre = saldo - lo que aún queda reservado en las categorías
-    // esenciales activas
+    // Dinero libre = saldo - lo que aún queda reservado en las categorías esenciales activas
     public double calcularDineroLibre() {
         double pendiente = 0;
         for (Categoria c : categorias) {

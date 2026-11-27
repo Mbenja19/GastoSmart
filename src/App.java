@@ -2,6 +2,7 @@ import java.util.ArrayList;
 import java.util.Scanner;
 
 import Clases.Categoria;
+import Clases.CategoriaNoEliminableException;
 import Clases.Consejos;
 import Clases.Gasto;
 import Clases.Ingreso;
@@ -23,13 +24,11 @@ public class App {
         System.out.println("==================================");
 
         // Los datos del usuario se piden al ejecutar el programa
-
         String nombre = leerNombre("Tu nombre: ");
         String correo = leerCorreo("Tu correo: ");
         Usuario usuario = new Usuario(nombre, correo);
         usuario.setDineroInicial(leerNumeroNoNegativo("Dinero con el que empiezas: S/ "));
-        usuario.getPresupuesto()
-                .modificarMonto(leerNumeroNoNegativo("Presupuesto máximo para este mes (0 = sin presupuesto): S/ "));
+        usuario.getPresupuesto().modificarMonto(leerNumeroNoNegativo("Presupuesto máximo para este mes (0 = sin presupuesto): S/ "));
 
         System.out.println("\n¡Hola, " + usuario.getNombre() + "! Ya puedes empezar.");
 
@@ -80,6 +79,12 @@ public class App {
                 case 13:
                     cambiarPresupuesto(usuario);
                     break;
+                case 14:
+                    editarCategoria(usuario);
+                    break;
+                case 15:
+                    eliminarCategoria(usuario);
+                    break;
                 case 0:
                     System.out.println("¡Hasta pronto, " + usuario.getNombre() + "!");
                     break;
@@ -104,6 +109,8 @@ public class App {
         System.out.println("11. Ver mis metas de ahorro");
         System.out.println("12. Asistente de compra: ¿puedo comprar esto?");
         System.out.println("13. Cambiar el presupuesto del mes");
+        System.out.println("14. Editar una categoría (esencial / no esencial)");
+        System.out.println("15. Eliminar una categoría (solo si está inactiva)");
         System.out.println("0. Salir");
     }
 
@@ -135,8 +142,7 @@ public class App {
             System.out.println("El monto debe ser mayor a 0.");
             return;
         }
-        // try/catch: atrapa el error SaldoInsuficienteException para que el programa no
-        // se caiga
+        // try/catch: atrapa el error SaldoInsuficienteException para que el programa no se caiga
         try {
             usuario.validarSaldo(monto);
         } catch (SaldoInsuficienteException e) {
@@ -150,10 +156,10 @@ public class App {
 
         // Aviso del estado de la reserva de la categoría
         if (reservaCompletada) {
-            System.out.println("¡Reserva de \"" + categoria.getNombre() + "\" completada! La categoría fue eliminada.");
+            System.out.println("¡Reserva de \"" + categoria.getNombre() + "\" completada! La categoría quedó INACTIVA "
+                    + "(puedes reactivarla con la opción 8 o eliminarla con la 15).");
         } else if (categoria.getMontoReservado() > 0) {
-            System.out.printf("Reserva de %s: te quedan S/ %.2f.%n", categoria.getNombre(),
-                    categoria.getMontoReservado());
+            System.out.printf("Reserva de %s: te quedan S/ %.2f.%n", categoria.getNombre(), categoria.getMontoReservado());
         }
 
         // Avisos del presupuesto del mes (si es 0, no hay presupuesto y no se avisa)
@@ -161,8 +167,7 @@ public class App {
         if (p.getMontoMaximo() > 0) {
             double restante = p.calcularRestante(usuario.getTransacciones());
             if (restante < 0) {
-                System.out.printf(
-                        "¡CUIDADO! Superaste tu presupuesto mensual por S/ %.2f (puedes cambiarlo con la opción 13).%n",
+                System.out.printf("¡CUIDADO! Superaste tu presupuesto mensual por S/ %.2f (puedes cambiarlo con la opción 13).%n",
                         Math.abs(restante));
             } else if (restante <= p.getMontoMaximo() * 0.20) {
                 System.out.printf("Atención: te quedan solo S/ %.2f de tu presupuesto mensual.%n", restante);
@@ -199,7 +204,7 @@ public class App {
         }
 
         boolean esencial = leerSiNo("¿Es una necesidad (esencial)?");
-        double reservado = leerNumeroNoNegativo("Monto que quieres reservar para ella: S/ ");
+        double reservado = leerReserva(usuario, "Monto que quieres reservar para ella: S/ ");
         usuario.agregarCategoria(new Categoria(nombre, esencial, reservado));
         System.out.println("Categoría agregada.");
     }
@@ -233,6 +238,15 @@ public class App {
         } else {
             categoria.activar();
             System.out.println(categoria.getNombre() + " ahora está ACTIVA.");
+            // Si ya no tiene reserva, se ofrece reservar un monto nuevo
+            if (categoria.getMontoReservado() == 0) {
+                if (leerSiNo("¿Quieres reservar un monto nuevo para esta categoría?")) {
+                    categoria.setMontoReservado(leerReserva(usuario, "Monto a reservar: S/ "));
+                    System.out.printf("Reserva actualizada: S/ %.2f%n", categoria.getMontoReservado());
+                } else {
+                    System.out.println("Queda activa sin reserva (se usará como una categoría normal).");
+                }
+            }
         }
     }
 
@@ -248,8 +262,7 @@ public class App {
             return;
         }
 
-        // Si ya hay gastos contados, el usuario decide si el nuevo presupuesto los
-        // cuenta o empieza de cero
+        // Si ya hay gastos contados, el usuario decide si el nuevo presupuesto los cuenta o empieza de cero
         if (p.calcularTotalGastos(lista) > 0) {
             System.out.printf("Este mes ya gastaste S/ %.2f.%n", p.calcularTotalGastos(lista));
             if (leerSiNo("¿Empezar el nuevo presupuesto de cero (sin contar lo ya gastado)?")) {
@@ -262,6 +275,39 @@ public class App {
             System.out.printf("Presupuesto actualizado, pero ya gastaste S/ %.2f de más.%n", Math.abs(restante));
         } else {
             System.out.printf("Presupuesto actualizado. Te quedan S/ %.2f.%n", restante);
+        }
+    }
+
+    public static void editarCategoria(Usuario usuario) {
+        System.out.println("\n¿Qué categoría quieres editar?");
+        Categoria categoria = elegirCategoria(usuario);
+        if (categoria == null) {
+            return;
+        }
+        String tipoActual = categoria.isEsencial() ? "esencial" : "no esencial";
+        System.out.println(categoria.getNombre() + " es actualmente " + tipoActual + ".");
+
+        boolean esencial = leerSiNo("¿Debe ser una necesidad (esencial)?");
+        categoria.setEsencial(esencial);
+        System.out.println("Categoría actualizada: ahora es " + (esencial ? "esencial" : "no esencial") + ".");
+    }
+
+    public static void eliminarCategoria(Usuario usuario) {
+        System.out.println("\n¿Qué categoría quieres eliminar?");
+        Categoria categoria = elegirCategoria(usuario);
+        if (categoria == null) {
+            return;
+        }
+        // Si está inactiva, se pide confirmación antes de eliminar
+        if (!categoria.isActiva() && !leerSiNo("¿Seguro que quieres eliminar \"" + categoria.getNombre() + "\"?")) {
+            System.out.println("Eliminación cancelada.");
+            return;
+        }
+        try {
+            usuario.eliminarCategoria(categoria);
+            System.out.println("Categoría \"" + categoria.getNombre() + "\" eliminada.");
+        } catch (CategoriaNoEliminableException e) {
+            System.out.println("¡ALERTA! " + e.getMessage());
         }
     }
 
@@ -297,8 +343,7 @@ public class App {
             System.out.println("El monto debe ser mayor a 0.");
             return;
         }
-        // Se valida contra el dinero libre: no se puede ahorrar lo reservado para
-        // necesidades
+        // Se valida contra el dinero libre: no se puede ahorrar lo reservado para necesidades
         try {
             usuario.validarDineroLibre(monto);
         } catch (SaldoInsuficienteException e) {
@@ -335,8 +380,7 @@ public class App {
         }
     }
 
-    // Asistente de compra: dice si una compra es viable según el dinero libre del
-    // usuario
+    // Asistente de compra: dice si una compra es viable según el dinero libre del usuario
     public static void usarAsistente(Usuario usuario) {
         String articulo = leerTexto("¿Qué quieres comprar?: ");
         double precio = leerNumero("¿Cuánto cuesta? S/ ");
@@ -385,8 +429,7 @@ public class App {
         }
     }
 
-    // Deja elegir una categoría por su número. Devuelve null si el número no es
-    // válido.
+    // Deja elegir una categoría por su número. Devuelve null si el número no es válido.
     public static Categoria elegirCategoria(Usuario usuario) {
         mostrarCategorias(usuario);
         int numero = leerOpcion("Número de la categoría: ");
@@ -437,8 +480,7 @@ public class App {
         return correo;
     }
 
-    // Formato básico: un solo @, algo antes del @, un punto después del @, algo
-    // después del punto y sin espacios
+    // Formato básico: un solo @, algo antes del @, un punto después del @, algo después del punto y sin espacios
     public static boolean esCorreoValido(String correo) {
         int arroba = correo.indexOf('@');
         int punto = correo.lastIndexOf('.');
@@ -476,6 +518,17 @@ public class App {
         }
     }
 
+    // Pide el monto a reservar: no puede ser negativo ni mayor al dinero libre que tienes
+    public static double leerReserva(Usuario usuario, String mensaje) {
+        double libre = usuario.calcularDineroLibre();
+        double monto = leerNumeroNoNegativo(mensaje);
+        while (monto > libre) {
+            System.out.printf("No puedes reservar más de tu dinero libre (S/ %.2f).%n", libre);
+            monto = leerNumeroNoNegativo(mensaje);
+        }
+        return monto;
+    }
+
     // Igual que leerNumero, pero no acepta números negativos
     public static double leerNumeroNoNegativo(String mensaje) {
         double numero = leerNumero(mensaje);
@@ -486,8 +539,7 @@ public class App {
         return numero;
     }
 
-    // Igual que leerNumero, pero solo acepta enteros: se usa para elegir opciones
-    // de una lista
+    // Igual que leerNumero, pero solo acepta enteros: se usa para elegir opciones de una lista
     public static int leerOpcion(String mensaje) {
         while (true) {
             System.out.print(mensaje);
