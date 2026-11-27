@@ -7,6 +7,8 @@ package Gui;
 import javax.swing.JCheckBox;
 import javax.swing.JTextField;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.JOptionPane;
+import Clases.CategoriaNoEliminableException;
 import Clases.Categoria;
 import Clases.Usuario;
 /**
@@ -48,6 +50,30 @@ public class PanelCategoria extends javax.swing.JPanel {
         }
     }
 
+        // Devuelve la categoría seleccionada en la tabla, o null (con aviso) si no hay ninguna
+    private Categoria categoriaSeleccionada() {
+        int fila = tabla.getSelectedRow();
+        if (fila < 0) {
+            Util.error(this, "Primero selecciona una categoría de la tabla.");
+            return null;
+        }
+        return usuario.getCategorias().get(tabla.convertRowIndexToModel(fila));
+    }
+
+    // El monto reservado no puede ser mayor al dinero libre
+    private Double leerReserva(String texto) {
+        Double monto = Util.leerMonto(this, texto, "Monto reservado", true);
+        if (monto == null) {
+            return null;
+        }
+        double libre = usuario.calcularDineroLibre();
+        if (monto > libre) {
+            Util.error(this, String.format("No puedes reservar más de tu dinero libre (S/ %.2f).", libre));
+            return null;
+        }
+        return monto;
+    }
+
     private void agregar() {
         JTextField txtNombre = new JTextField(15);
         JCheckBox chkEsencial = new JCheckBox("Es una necesidad (esencial)");
@@ -69,7 +95,7 @@ public class PanelCategoria extends javax.swing.JPanel {
                             return false;
                         }
                     }
-                    reservado[0] = Util.leerMonto(this, txtReservado.getText(), "Monto reservado", true);
+                    reservado[0] = leerReserva(txtReservado.getText());
                     return reservado[0] != null;
                 });
         if (!ok) {
@@ -80,18 +106,71 @@ public class PanelCategoria extends javax.swing.JPanel {
     }
 
     private void cambiarEstado() {
-        int fila = tabla.getSelectedRow();
-        if (fila < 0) {
-            Util.error(this, "Primero selecciona una categoría de la tabla.");
+        Categoria c = categoriaSeleccionada();
+        if (c == null) {
             return;
         }
-        Categoria c = usuario.getCategorias().get(fila);
         if (c.isActiva()) {
             c.desactivar();
         } else {
             c.activar();
+            // Si ya no tiene reserva, se ofrece reservar un monto nuevo
+            if (c.getMontoReservado() == 0) {
+                int r = JOptionPane.showConfirmDialog(this,
+                        "¿Quieres reservar un monto nuevo para \"" + c.getNombre() + "\"?",
+                        "Reactivar categoría", JOptionPane.YES_NO_OPTION);
+                if (r == JOptionPane.YES_OPTION) {
+                    JTextField txt = new JTextField("0", 10);
+                    Double[] monto = new Double[1];
+                    boolean ok = Util.pedirDatos(this, "Reservar monto",
+                            new Object[] { "Monto a reservar (S/):", txt },
+                            () -> {
+                                monto[0] = leerReserva(txt.getText());
+                                return monto[0] != null;
+                            });
+                    if (ok) {
+                        c.setMontoReservado(monto[0]);
+                    }
+                }
+            }
         }
         alCambiar.run();
+    }
+
+    private void editar() {
+        Categoria c = categoriaSeleccionada();
+        if (c == null) {
+            return;
+        }
+        JCheckBox chkEsencial = new JCheckBox("Debe ser una necesidad (esencial)", c.isEsencial());
+        boolean ok = Util.pedirDatos(this, "Editar \"" + c.getNombre() + "\"",
+                new Object[] { chkEsencial }, () -> true);
+        if (!ok) {
+            return;
+        }
+        c.setEsencial(chkEsencial.isSelected());
+        alCambiar.run();
+    }
+
+    private void eliminar() {
+        Categoria c = categoriaSeleccionada();
+        if (c == null) {
+            return;
+        }
+        if (!c.isActiva()) {
+            int r = JOptionPane.showConfirmDialog(this,
+                    "¿Seguro que quieres eliminar \"" + c.getNombre() + "\"?",
+                    "Eliminar categoría", JOptionPane.YES_NO_OPTION);
+            if (r != JOptionPane.YES_OPTION) {
+                return;
+            }
+        }
+        try {
+            usuario.eliminarCategoria(c);
+            alCambiar.run();
+        } catch (CategoriaNoEliminableException e) {
+            Util.aviso(this, e.getMessage());
+        }
     }
 
     /**
@@ -107,6 +186,8 @@ public class PanelCategoria extends javax.swing.JPanel {
         btnAgregar = new javax.swing.JButton();
         jScrollPane1 = new javax.swing.JScrollPane();
         tabla = new javax.swing.JTable();
+        btnEditar = new javax.swing.JButton();
+        btnEliminar = new javax.swing.JButton();
 
         setBorder(javax.swing.BorderFactory.createEmptyBorder(20, 20, 20, 20));
         setMinimumSize(new java.awt.Dimension(790, 440));
@@ -143,6 +224,22 @@ public class PanelCategoria extends javax.swing.JPanel {
         tabla.setShowVerticalLines(true);
         jScrollPane1.setViewportView(tabla);
 
+        btnEditar.setFont(new java.awt.Font("Segoe UI", 0, 14)); // NOI18N
+        btnEditar.setText("Editar Tipo");
+        btnEditar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnEditarActionPerformed(evt);
+            }
+        });
+
+        btnEliminar.setFont(new java.awt.Font("Segoe UI", 0, 14)); // NOI18N
+        btnEliminar.setText("Eliminar");
+        btnEliminar.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnEliminarActionPerformed(evt);
+            }
+        });
+
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
         this.setLayout(layout);
         layout.setHorizontalGroup(
@@ -155,6 +252,10 @@ public class PanelCategoria extends javax.swing.JPanel {
                         .addComponent(btnAgregar)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                         .addComponent(btnEstado)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(btnEditar)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(btnEliminar)
                         .addGap(0, 0, Short.MAX_VALUE)))
                 .addGap(0, 0, 0))
         );
@@ -163,7 +264,9 @@ public class PanelCategoria extends javax.swing.JPanel {
             .addGroup(layout.createSequentialGroup()
                 .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(btnAgregar)
-                    .addComponent(btnEstado))
+                    .addComponent(btnEstado)
+                    .addComponent(btnEditar)
+                    .addComponent(btnEliminar))
                 .addGap(18, 18, 18)
                 .addComponent(jScrollPane1, javax.swing.GroupLayout.DEFAULT_SIZE, 355, Short.MAX_VALUE)
                 .addGap(0, 0, 0))
@@ -178,9 +281,19 @@ public class PanelCategoria extends javax.swing.JPanel {
         cambiarEstado();
     }//GEN-LAST:event_btnEstadoActionPerformed
 
+    private void btnEliminarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnEliminarActionPerformed
+        eliminar();
+    }//GEN-LAST:event_btnEliminarActionPerformed
+
+    private void btnEditarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnEditarActionPerformed
+        editar();
+    }//GEN-LAST:event_btnEditarActionPerformed
+
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JButton btnAgregar;
+    private javax.swing.JButton btnEditar;
+    private javax.swing.JButton btnEliminar;
     private javax.swing.JButton btnEstado;
     private javax.swing.JScrollPane jScrollPane1;
     private javax.swing.JTable tabla;

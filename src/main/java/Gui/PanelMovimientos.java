@@ -153,7 +153,8 @@ public class PanelMovimientos extends javax.swing.JPanel {
 
         if (reservaCompletada) {
             msg.append("\n\n¡Reserva de \"").append(categoria.getNombre())
-                    .append("\" completada! La categoría fue eliminada.");
+                    .append("\" completada! La categoría quedó inactiva ")
+                    .append("(puedes reactivarla o eliminarla desde la pestaña Categorías).");
         } else if (categoria.getMontoReservado() > 0) {
             msg.append(String.format("%n%nReserva de %s: te quedan S/ %.2f.",
                     categoria.getNombre(), categoria.getMontoReservado()));
